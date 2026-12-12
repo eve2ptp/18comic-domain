@@ -3,13 +3,13 @@ name: Update JM Domains
 on:
   schedule:
     - cron: '0 2 * * *'   # 每天 UTC 02:00（北京时间 10:00）触发
-  workflow_dispatch:        # 允许手动触发
+  workflow_dispatch:       # 允许手动触发
 
 jobs:
   update-domains:
     runs-on: ubuntu-latest
     permissions:
-      contents: write       # 需要写权限来提交文件
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -23,7 +23,6 @@ jobs:
           set -euo pipefail
 
           PUB_URL="https://jmcomicgo.org"
-          KEYWORDS=("jm" "comic")
 
           echo "Fetching ${PUB_URL} ..."
           HTML=$(curl -fsSL \
@@ -32,20 +31,32 @@ jobs:
             -H "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36" \
             "${PUB_URL}")
 
-          # 提取所有匹配 [\w-]+\.\w+/?\w+ 的字符串（与 JmcomicText.analyse_jm_pub_html 正则一致）
+          # 提取域名及可能带路径的字符串
           ALL_DOMAINS=$(echo "${HTML}" | grep -oE '[A-Za-z0-9_-]+\.[A-Za-z0-9]+(/[A-Za-z0-9]+)?' || true)
 
-          # 过滤：剔除 telegram 相关域名，只保留含 'jm' 或 'comic' 的域名，去重，保留顺序
+          # 过滤：
+          # 1. 剔除包含 / 的字符串
+          # 2. 剔除 Telegram 相关域名
+          # 3. 只保留包含 jm 或 comic 的域名
+          # 4. 去重，保留原始顺序
           FILTERED=$(echo "${ALL_DOMAINS}" | awk '
             {
+              # 剔除包含斜杠的字符串
+              if (index($0, "/") > 0) next
+
               host = tolower($0)
-              sub(/\/.*/, "", host)
+
+              # 剔除 Telegram 相关域名
               if (host ~ /(^|[.])t[.]me$/ ||
                   host ~ /(^|[.])tx[.]me$/ ||
                   host ~ /(^|[.])tele[.]gs$/ ||
                   host ~ /(^|[.])telegram([.]|$)/) next
+
+              # 保留包含 jm 或 comic 的域名，去重
+              if (!seen[$0]++ && (host ~ /jm/ || host ~ /comic/)) {
+                print
+              }
             }
-            !seen[$0]++ && (/jm/ || /comic/) { print }
           ')
 
           if [ -z "${FILTERED}" ]; then
@@ -74,7 +85,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          git config user.name  "github-actions[bot]"
+          git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
           OUTPUT_FILE="${{ steps.fetch.outputs.output_file }}"
